@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#090611">
+<meta name="description" content="NOXVEIL — endless night runner. Play offline.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon-192.png">
+<title>NOXVEIL — Night Runner</title>
+<style>
+:root{color-scheme:dark;--violet:#a855f7;--cyan:#76e7ff}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080611;color:#f7f2ff;font-family:Inter,system-ui,Segoe UI,sans-serif}
+body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0%,#261044 0,#0b0714 55%,#05040a 100%)}
+#app{position:relative;width:min(100vw,56.25vh);height:min(100vh,177.78vw);max-height:100vh;overflow:hidden;background:#080611;box-shadow:0 0 70px #7c3aed33}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.hud{position:absolute;inset:0 0 auto;display:flex;justify-content:space-between;padding:16px 17px;pointer-events:none;text-shadow:0 2px 12px #000}
+.brand{font-weight:900;letter-spacing:.22em;font-size:15px;color:#eee4ff}.sub{font-size:9px;letter-spacing:.24em;color:#b89bdc;margin-top:3px}
+.stats{display:flex;gap:12px;text-align:right;font-size:12px;font-weight:800}.stats span{display:block;color:#c6a9ff;font-size:9px;letter-spacing:.12em}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:25px;background:linear-gradient(#09061155,#090611c9);backdrop-filter:blur(5px)}
+.panel{width:100%;max-width:340px;padding:26px 22px;border:1px solid #a855f766;border-radius:22px;background:linear-gradient(145deg,#1b102dcc,#090611ee);box-shadow:0 0 50px #7c3aed26}
+.logo{width:112px;height:112px;object-fit:cover;border-radius:24px;border:1px solid #a855f7aa;box-shadow:0 0 35px #8b5cf655}
+h1{font-size:29px;letter-spacing:.22em;margin:15px 0 4px}.tag{font-size:10px;letter-spacing:.3em;color:#c4a4f4}
+p{font-size:13px;line-height:1.6;color:#c8bed7}
+button{border:1px solid #c084fc;background:linear-gradient(120deg,#7e22ce,#4c1d95);color:white;font-weight:900;letter-spacing:.13em;padding:14px 22px;border-radius:12px;cursor:pointer;box-shadow:0 8px 25px #7c3aed44}
+button:active{transform:scale(.97)}.secondary{background:#171020;border-color:#60417d;margin-top:10px}
+.controls{position:absolute;bottom:16px;left:0;right:0;display:flex;justify-content:space-between;padding:0 18px;pointer-events:none}
+.pad{display:flex;gap:8px;pointer-events:auto}.pad button{width:48px;height:48px;padding:0;border-radius:50%;font-size:17px;background:#160d24bb;border-color:#a855f788;backdrop-filter:blur(8px)}
+.hint{font-size:10px;color:#b9a8ce;margin-top:14px}
+.hidden{display:none!important}
+@media(min-width:700px){#app{border-left:1px solid #38234e;border-right:1px solid #38234e}}
+</style>
+</head>
+<body>
+<div id="app">
+<canvas id="game" width="540" height="960" aria-label="Permainan NOXVEIL"></canvas>
+<div class="hud"><div><div class="brand">NOXVEIL</div><div class="sub">THE NIGHT RUNNER</div></div><div class="stats"><div id="score">0<span>SKOR</span></div><div id="coins">0<span>KRISTAL</span></div><div id="best">0<span>REKOR</span></div></div></div>
+<div class="overlay" id="menu"><div class="panel"><img class="logo" src="assets/icon-192.png"><h1>NOXVEIL</h1><div class="tag">RUN BEYOND THE VEIL</div><p>Lari menembus kota malam. Hindari penghalang, kumpulkan kristal, dan pecahkan rekor.</p><button id="start">MULAI BERLARI</button><div class="hint">SWIPE / ← → PINDAH JALUR · ↑ LOMPAT · ↓ MERUNDUK</div></div></div>
+<div class="overlay hidden" id="over"><div class="panel"><h1>RUN ENDED</h1><div class="tag">THE NIGHT REMEMBERS</div><p id="result">Skor: 0</p><button id="again">COBA LAGI</button><div class="hint">Terus berlari untuk menaklukkan rekor.</div></div></div>
+<div class="controls"><div class="pad"><button data-act="left">◀</button><button data-act="right">▶</button></div><div class="pad"><button data-act="jump">▲</button><button data-act="slide">▼</button></div></div>
+</div>
+<script>
+(()=>{
+const c=document.getElementById('game'),ctx=c.getContext('2d'),W=540,H=960;
+const $=id=>document.getElementById(id);
+let running=false, lane=1, targetLane=1, jump=0, slide=0, score=0, crystals=0, speed=7, spawn=0, objects=[], sparks=[], last=0, best=+(localStorage.noxveilBest||0), roadOffset=0;
+$('best').innerHTML=best+'<span>REKOR</span>';
+function reset(){lane=targetLane=1;jump=slide=score=crystals=spawn=roadOffset=0;speed=7;objects=[];sparks=[];running=true;$('menu').classList.add('hidden');$('over').classList.add('hidden');last=performance.now();requestAnimationFrame(loop)}
+function end(){running=false;best=Math.max(best,Math.floor(score));localStorage.noxveilBest=best;$('best').innerHTML=best+'<span>REKOR</span>';$('result').textContent=`Skor ${Math.floor(score)} · Kristal ${crystals}`;$('over').classList.remove('hidden')}
+function act(a){if(!running)return;if(a==='left')targetLane=Math.max(0,targetLane-1);if(a==='right')targetLane=Math.min(2,targetLane+1);if(a==='jump'&&jump<=0&&slide<=0)jump=1;if(a==='slide'&&jump<=0)slide=32}
+function key(e){let m={ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right',ArrowUp:'jump',w:'jump',' ':'jump',ArrowDown:'slide',s:'slide'};if(m[e.key]){e.preventDefault();act(m[e.key])}}
+window.addEventListener('keydown',key);
+document.querySelectorAll('[data-act]').forEach(b=>b.addEventListener('pointerdown',e=>{e.preventDefault();act(b.dataset.act)}));
+let sx=0,sy=0;c.addEventListener('touchstart',e=>{sx=e.changedTouches[0].clientX;sy=e.changedTouches[0].clientY},{passive:true});
+c.addEventListener('touchend',e=>{let dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;if(Math.max(Math.abs(dx),Math.abs(dy))>24)act(Math.abs(dx)>Math.abs(dy)?(dx<0?'left':'right'):(dy<0?'jump':'slide'))},{passive:true});
+$('start').onclick=reset;$('again').onclick=reset;
+function path(x1,y1,x2,y2,color,width){ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke()}
+function draw(){
+let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#100b20');g.addColorStop(.5,'#20102f');g.addColorStop(1,'#07060d');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ctx.fillStyle='#c4a1ff';ctx.globalAlpha=.65;ctx.beginPath();ctx.arc(270,145,62,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+for(let i=0;i<15;i++){let x=(i*83)%540,y=(i*137)%380;ctx.fillStyle=i%3?'#241936':'#392450';ctx.fillRect(x,y,24+(i%4)*13,420-y)}
+let horizon=390, bottom=900;ctx.fillStyle='#0c0913';ctx.beginPath();ctx.moveTo(170,horizon);ctx.lineTo(370,horizon);ctx.lineTo(570,bottom);ctx.lineTo(-30,bottom);ctx.fill();
+ctx.strokeStyle='#7042a0';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(170,horizon);ctx.lineTo(-30,bottom);ctx.moveTo(370,horizon);ctx.lineTo(570,bottom);ctx.stroke();
+for(let j=1;j<=2;j++){let t=j/3,x=270+(j-1.5)*t*180;path(x,horizon,x+(j-1.5)*260,bottom,'#38234e',2)}
+for(let i=0;i<12;i++){let z=((i*90+roadOffset)%500)/500,y=horizon+z*z*510;let w=2+z*8;path(270-w*10,y,270+w*10,y,`rgba(174,112,255,${.12+z*.4})`,1+z*3)}
+// side lights
+for(let s=0;s<2;s++)for(let i=0;i<7;i++){let z=((i*100+roadOffset*1.3)%520)/520,y=horizon+z*z*500,x=s?390+z*170:150-z*170;ctx.fillStyle='#a855f7';ctx.globalAlpha=.2+z*.5;ctx.fillRect(x,y,4+z*7,12+z*18)}ctx.globalAlpha=1;
+}
+function laneX(l,y){let t=Math.max(0,Math.min(1,(y-390)/510));return 270+(l-1)*t*260}
+function drawPlayer(){let x=laneX(lane,790),y=790-jump*150;ctx.save();ctx.translate(x,y);
+ctx.fillStyle='#0008';ctx.beginPath();ctx.ellipse(0,45,34,10,0,0,Math.PI*2);ctx.fill();
+ctx.shadowColor='#a855f7';ctx.shadowBlur=20;ctx.fillStyle='#d9c5ff';
+if(slide>0){ctx.fillStyle='#a78bfa';ctx.fillRect(-29,4,58,24);ctx.fillStyle='#e9ddff';ctx.fillRect(8,0,18,18)}
+else{ctx.fillStyle='#211334';ctx.fillRect(-17,-10,34,48);ctx.fillStyle='#c4a1ff';ctx.fillRect(-14,-48,28,30);ctx.fillStyle='#7dd3fc';ctx.fillRect(-9,-38,18,4);ctx.fillStyle='#a855f7';ctx.fillRect(-22,28,15,24);ctx.fillRect(7,28,15,24)}
+ctx.restore()}
+function drawObject(o){let y=o.y,t=(y-390)/510,x=laneX(o.lane,y),scale=.25+t*1.5;ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);ctx.shadowBlur=18;
+if(o.type==='coin'){ctx.shadowColor='#a78bfa';ctx.fillStyle='#d8b4fe';ctx.beginPath();ctx.arc(0,0,13,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#7136b5';ctx.lineWidth=4;ctx.stroke();ctx.fillStyle='#4c1d95';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.fillText('✦',0,5)}
+else{ctx.shadowColor='#f43f5e';ctx.fillStyle=o.type==='block'?'#71334f':'#54346f';ctx.fillRect(-25,-35,50,70);ctx.strokeStyle='#d8b4fe';ctx.lineWidth=3;ctx.strokeRect(-25,-35,50,70);ctx.fillStyle='#e9d5ff';ctx.fillRect(-18,-23,36,5)}
+ctx.restore()}
+function loop(now){if(!running)return;let dt=Math.min(2,(now-last)/16.67);last=now;score+=speed*.12*dt;speed=Math.min(15,7+score/450);roadOffset=(roadOffset+speed*dt)%500;lane+=(targetLane-lane)*.23*dt;if(jump>0)jump=Math.max(0,jump-.045*dt);if(slide>0)slide-=dt;
+spawn-=dt;if(spawn<=0){let l=Math.floor(Math.random()*3);objects.push({lane:l,y:400,type:Math.random()<.48?'coin':(Math.random()<.5?'block':'bar')});spawn=Math.max(24,58-speed*2)+Math.random()*18}
+for(let o of objects){o.y+=speed*dt*1.7;if(o.y>740&&o.y<835&&Math.abs(lane-o.lane)<.38){if(o.type==='coin'){o.y=1000;crystals++;score+=25}else if(o.type==='block'&&jump<.45||o.type==='bar'&&slide<=0)end()}}
+objects=objects.filter(o=>o.y<990);draw();for(let o of objects)drawObject(o);drawPlayer();
+$('score').innerHTML=Math.floor(score)+'<span>SKOR</span>';$('coins').innerHTML=crystals+'<span>KRISTAL</span>';
+if(running)requestAnimationFrame(loop)}
+draw();
+})();
+</script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}</script>
+</body></html>
